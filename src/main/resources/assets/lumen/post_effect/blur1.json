@@ -1,0 +1,10 @@
+{ "targets": { "swap": {}, "previous": { "persistent": true } },
+  "passes": [
+    { "vertex_shader": "minecraft:core/screenquad", "fragment_shader": "lumen:post/blur1",
+      "inputs": [ { "sampler_name": "In", "target": "minecraft:main" }, { "sampler_name": "Prev", "target": "previous" } ],
+      "output": "swap" },
+    { "vertex_shader": "minecraft:core/screenquad", "fragment_shader": "lumen:post/copy",
+      "inputs": [ { "sampler_name": "In", "target": "swap" } ], "output": "previous" },
+    { "vertex_shader": "minecraft:core/screenquad", "fragment_shader": "lumen:post/copy",
+      "inputs": [ { "sampler_name": "In", "target": "swap" } ], "output": "minecraft:main" }
+  ] }

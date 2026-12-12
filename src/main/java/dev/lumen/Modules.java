@@ -1,0 +1,77 @@
+package dev.lumen;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import net.fabricmc.loader.api.FabricLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class Modules {
+    public static final class Setting {
+        public final String name; public final float min, max, step; public float val;
+        Setting(String n, float v, float min, float max, float step) {
+            name = n; val = v; this.min = min; this.max = max; this.step = step;
+        }
+    }
+    public static final class Module {
+        public final String tab, name; public boolean on, open; public float anim, knob;
+        public final Map<String, Setting> settings = new LinkedHashMap<>();
+        Module(String tab, String name, boolean on) { this.tab = tab; this.name = name; this.on = on; knob = on ? 1 : 0; }
+        Module add(String n, float v, float min, float max, float step) {
+            settings.put(n, new Setting(n, v, min, max, step)); return this;
+        }
+        public float get(String n) { return settings.get(n).val; }
+    }
+    public static final List<Module> ALL = new ArrayList<>();
+    public static final String[] TABS = {"Cosmetics", "World", "Effects", "HUD"};
+    private static Module m(String tab, String name, boolean on) {
+        Module mod = new Module(tab, name, on); ALL.add(mod); return mod;
+    }
+
+    public static final Module WINGS = m("Cosmetics", "Wings", true)
+            .add("Size", 1f, .5f, 1.8f, .05f).add("Opacity", .45f, .1f, .9f, .05f).add("Flap speed", 1f, 0, 3, .1f);
+    public static final Module HALO = m("Cosmetics", "Halo", false)
+            .add("Radius", .32f, .2f, .6f, .02f).add("Opacity", .6f, .1f, 1, .05f);
+    public static final Module SKY = m("World", "Sky Shading", true)
+            .add("Red", .55f, 0, 1, .05f).add("Green", .65f, 0, 1, .05f).add("Blue", 1f, 0, 1, .05f)
+            .add("Opacity", .25f, .05f, .7f, .05f);
+    public static final Module ATMOS = m("World", "Atmosphere", true).add("Horizon glow", .3f, .05f, .7f, .05f);
+    public static final Module AURORA = m("World", "Aurora", false).add("Opacity", .25f, .05f, .6f, .05f);
+    public static final Module JUMP = m("Effects", "Jump Circles", true)
+            .add("Radius", 1.4f, .6f, 3, .1f).add("Duration", .8f, .3f, 2, .1f).add("Opacity", .7f, .1f, 1, .05f);
+    public static final Module MOTES = m("Effects", "Floating Motes", false)
+            .add("Amount", 60, 10, 150, 10).add("Opacity", .4f, .1f, .9f, .05f);
+    public static final Module TRAIL = m("Effects", "Trail", false).add("Opacity", .35f, .1f, .8f, .05f);
+    public static final Module BLUR = m("Effects", "Motion Blur", false).add("Strength", 2, 1, 3, 1);
+    public static final Module MARK = m("HUD", "Watermark", true);
+    public static final Module INFO = m("HUD", "FPS & Coords", true);
+    public static final Module KEYS = m("HUD", "Keystrokes", false);
+
+    private static Path file() { return FabricLoader.getInstance().getConfigDir().resolve("lumen.json"); }
+    public static void save() {
+        JsonObject root = new JsonObject();
+        for (Module m : ALL) {
+            JsonObject o = new JsonObject();
+            o.addProperty("on", m.on);
+            m.settings.values().forEach(s -> o.addProperty(s.name, s.val));
+            root.add(m.name, o);
+        }
+        try { Files.writeString(file(), new Gson().toJson(root)); } catch (Exception ignored) {}
+    }
+    public static void load() {
+        try {
+            JsonObject root = new Gson().fromJson(Files.readString(file()), JsonObject.class);
+            for (Module m : ALL) {
+                JsonObject o = root.getAsJsonObject(m.name);
+                if (o == null) continue;
+                if (o.has("on")) { m.on = o.get("on").getAsBoolean(); m.knob = m.on ? 1 : 0; }
+                for (Setting s : m.settings.values())
+                    if (o.has(s.name)) s.val = Math.max(s.min, Math.min(s.max, o.get(s.name).getAsFloat()));
+            }
+        } catch (Exception ignored) {}
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "lumen",
+  "version": "1.0.0",
+  "name": "Lumen Visuals",
+  "description": "Clean client-side visuals. Right Shift opens the menu.",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.lumen.Lumen"] },
+  "mixins": ["lumen.mixins.json"],
+  "depends": { "fabricloader": ">=0.19.0", "minecraft": "1.21.11", "fabric-api": "*", "java": ">=21" }
+}
