@@ -61,7 +61,8 @@ public final class Modules {
             .add("Red", 1, 0, 1, .05f).add("Green", 1, 0, 1, .05f).add("Blue", 1, 0, 1, .05f)
             .add("Opacity", .8f, .1f, 1, .05f).add("Thickness", .012f, .004f, .06f, .002f)
             .add("Fill", .12f, 0, .6f, .02f).add("Glow", .2f, 0, .8f, .05f)
-            .choice("Style", 0, "Full", "Corners").toggle("Rainbow", false).toggle("Pulse", false)
+            .choice("Style", 0, "Full", "Corners", "Galaxy", "Gradient", "Scan", "Face", "Breathe", "Sparkle")
+            .choice("Palette", 0, "Galaxy", "Aurora", "Snow", "Sunset", "Ember").toggle("Rainbow", false).toggle("Pulse", false)
             .toggle("Smooth glide", true).toggle("Hide vanilla", true);
     public static final Module CROSS = m("HUD", "Crosshair", true)
             .choice("Style", 0, "Cross", "Dot", "Circle", "Square", "Chevron", "X")
@@ -69,6 +70,27 @@ public final class Modules {
             .add("Red", 1, 0, 1, .05f).add("Green", 1, 0, 1, .05f).add("Blue", 1, 0, 1, .05f)
             .add("Opacity", .9f, .1f, 1, .05f)
             .toggle("Outline", true).toggle("Center dot", false).toggle("Rainbow", false).toggle("Move spread", false);
+    public static final Module TARGET = m("Effects", "Target Highlight", true)
+            .choice("Palette", 0, "Galaxy", "Aurora", "Snow", "Sunset", "Ember")
+            .add("Opacity", .35f, .05f, .8f, .05f).toggle("Skin outline", true).toggle("Nebula shell", true)
+            .add("Stars", 40, 0, 100, 5).toggle("Ground ring", true);
+    public static final Module AURA = m("Cosmetics", "Aura", false)
+            .choice("Palette", 0, "Galaxy", "Aurora", "Snow", "Sunset", "Ember")
+            .add("Radius", .9f, .5f, 2, .1f).add("Orbs", 3, 0, 8, 1).add("Opacity", .6f, .1f, 1, .05f);
+    public static final Module HAT = m("Cosmetics", "China Hat", false)
+            .choice("Palette", 2, "Galaxy", "Aurora", "Snow", "Sunset", "Ember")
+            .add("Width", .55f, .3f, 1, .05f).add("Opacity", .45f, .1f, .9f, .05f);
+    public static final Module TILES = m("Effects", "Step Tiles", false)
+            .choice("Palette", 2, "Galaxy", "Aurora", "Snow", "Sunset", "Ember")
+            .add("Duration", 1.2f, .4f, 3, .2f).add("Opacity", .35f, .1f, .8f, .05f);
+    public static final Module HITS = m("Effects", "Hit Particles", true)
+            .choice("Palette", 0, "Galaxy", "Aurora", "Snow", "Sunset", "Ember").add("Amount", 18, 5, 50, 1);
+    public static final Module ARMOR = m("HUD", "Armor HUD", false);
+    public static final Module CPS = m("HUD", "CPS", false);
+    public static final Module MENU = m("Menu", "Menu Style", true)
+            .choice("Theme", 1, "Midnight", "Galaxy", "Frost", "Sunset", "Black", "Custom")
+            .add("Red", .1f, 0, 1, .05f).add("Green", .1f, 0, 1, .05f).add("Blue", .2f, 0, 1, .05f)
+            .add("Opacity", .65f, .2f, .95f, .05f).toggle("Stars", true).add("Screen dim", .35f, 0, .8f, .05f);
     private static Path file() { return FabricLoader.getInstance().getConfigDir().resolve("lumen.json"); }
     public static void save() {
         JsonObject root = new JsonObject();

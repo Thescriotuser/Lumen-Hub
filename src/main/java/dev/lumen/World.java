@@ -13,6 +13,9 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -50,9 +53,46 @@ public final class World {
     private static final ArrayDeque<Vec3> trail = new ArrayDeque<>();
     private static boolean wasGround = true;
 
+    private static final int[][] PALETTES = {
+        {0x3A1C9C, 0x9B3FE0, 0x3FA9F5}, {0x14C9A0, 0x8CFFDA, 0x7C4DFF}, {0x8FB8FF, 0xFFFFFF, 0xBFD8FF},
+        {0xFF5F6D, 0xFFC371, 0x9B4DCA}, {0xFF3D00, 0xFF9100, 0xFFD740}};
+    private record Tile(int x, double y, int z, long start) {}
+    private record Spark(Vec3 pos, Vec3 vel, long start) {}
+    private static final List<Tile> tiles = new ArrayList<>();
+    private static final List<Spark> sparks = new ArrayList<>();
+
+    /** Smoothly blends around the three palette colors; k can be any number. */
+    public static int palette(Modules.Module o, float k) {
+        int[] p = PALETTES[Math.round(o.get("Palette"))];
+        float s = Mth.positiveModulo(k, 1f) * 3;
+        int i = (int) s % 3, c1 = p[i], c2 = p[(i + 1) % 3];
+        float f = s - (int) s;
+        int r = (int) Mth.lerp(f, c1 >> 16 & 255, c2 >> 16 & 255), g = (int) Mth.lerp(f, c1 >> 8 & 255, c2 >> 8 & 255);
+        return (r << 16) | (g << 8) | (int) Mth.lerp(f, c1 & 255, c2 & 255);
+    }
+    public static Entity target() {
+        Entity e = Minecraft.getInstance().crosshairPickEntity;
+        return Modules.TARGET.on && e instanceof LivingEntity && e.isAlive() && !e.isInvisible() ? e : null;
+    }
+    public static void hit(Entity e) {
+        if (!Modules.HITS.on) return;
+        for (int i = 0; i < (int) Modules.HITS.get("Amount"); i++) {
+            Vec3 v = new Vec3(Math.random() - .5, Math.random() - .3, Math.random() - .5).scale(3);
+            sparks.add(new Spark(e.position().add(0, e.getBbHeight() * .6, 0), v, System.currentTimeMillis()));
+        }
+    }
+
     public static void tick(Minecraft mc) {
         LocalPlayer p = mc.player;
-        if (p == null) { circles.clear(); trail.clear(); return; }
+        if (p == null) { circles.clear(); trail.clear(); tiles.clear(); sparks.clear(); return; }
+        long now = System.currentTimeMillis();
+        if (Modules.TILES.on && p.onGround()) {
+            int x = Mth.floor(p.getX()), z = Mth.floor(p.getZ());
+            Tile last = tiles.isEmpty() ? null : tiles.get(tiles.size() - 1);
+            if (last == null || last.x != x || last.z != z) tiles.add(new Tile(x, p.getY() + .015, z, now));
+        }
+        tiles.removeIf(c -> now - c.start > Modules.TILES.get("Duration") * 1000);
+        sparks.removeIf(c -> now - c.start > 600);
         if (Modules.JUMP.on && wasGround && !p.onGround() && p.getDeltaMovement().y > 0)
             circles.add(new Circle(new Vec3(p.xo, p.yo + .02, p.zo), System.currentTimeMillis()));
         wasGround = p.onGround();
@@ -120,6 +160,7 @@ public final class World {
             }
         }
         if (Modules.BLOCK.on) block(ps, mc, cam, t);
+        extras(ps, mc, cam, pt, t, pos, third);
         if (Modules.MOTES.on) motes(ps.last().pose(), mc, cam, t);
         flush(mc);
     }
@@ -145,13 +186,19 @@ public final class World {
         float alpha = o.get("Opacity") * pulse, fill = o.get("Fill") * pulse, glow = o.get("Glow") * pulse;
         double w = o.get("Thickness") / 2, e = .002;
 
+        int style = Math.round(o.get("Style"));
         ps.pushPose();
         ps.translate(gx - cam.x, gy - cam.y, gz - cam.z);
+        if (style >= 2) {
+            fancy(ps.last().pose(), mc, shape, hit, style, t, r, g, b, alpha, Math.max(fill, .12f), w);
+            ps.popPose();
+            return;
+        }
         Matrix4f m = ps.last().pose();
         if (fill > 0) shape.forAllBoxes((x1, y1, z1, x2, y2, z2) ->
                 box(m, x1 - e, y1 - e, z1 - e, x2 + e, y2 + e, z2 + e, r, g, b, fill));
         shape.forAllEdges((x1, y1, z1, x2, y2, z2) -> {
-            if (o.is("Style")) {
+            if (style == 1) {
                 double f = .25;
                 edge(m, x1, y1, z1, x1 + (x2 - x1) * f, y1 + (y2 - y1) * f, z1 + (z2 - z1) * f, w, glow, r, g, b, alpha);
                 edge(m, x2 - (x2 - x1) * f, y2 - (y2 - y1) * f, z2 - (z2 - z1) * f, x2, y2, z2, w, glow, r, g, b, alpha);
@@ -177,6 +224,180 @@ public final class World {
             {a,b,c, d,b,c, d,b,f, a,b,f}, {a,e,c, d,e,c, d,e,f, a,e,f}};
         for (double[] s : q)
             for (int i = 0; i < 12; i += 3) vert(m, s[i], s[i + 1], s[i + 2], r, g, bl, al);
+    }
+
+    private static void fancy(Matrix4f m, Minecraft mc, VoxelShape shape, BlockHitResult hit, int style, float t,
+                              float r, float g, float b, float alpha, float fill, double w) {
+        Modules.Module o = Modules.BLOCK;
+        AABB bb = shape.bounds().inflate(.003);
+        if (style == 2) {                       // Galaxy: nebula faces, colored edges, stars
+            nebula(m, bb, o, t, fill * 2.2f);
+            colorEdges(m, shape, o, t, alpha, w);
+            stars(m, mc, bb.inflate(.01), o, 24, t);
+        } else if (style == 3) {                // Gradient flowing up the block
+            nebula(m, bb, o, t * 2, fill);
+            colorEdges(m, shape, o, t * 2, alpha, w);
+        } else if (style == 4) {                // Scan band
+            double y = bb.minY + (bb.maxY - bb.minY) * (.5 + .5 * Math.sin(t * 2.5));
+            box(m, bb.minX - .01, y - .025, bb.minZ - .01, bb.maxX + .01, y + .025, bb.maxZ + .01, r, g, b, alpha * .6f);
+            shape.forAllEdges((x1, y1, z1, x2, y2, z2) -> edge(m, x1, y1, z1, x2, y2, z2, w * .5, 0, r, g, b, alpha));
+        } else if (style == 5) {                // Only the face you are looking at
+            var d = hit.getDirection();
+            double[] lo = {bb.minX, bb.minY, bb.minZ}, hi = {bb.maxX, bb.maxY, bb.maxZ};
+            int axis = d.getStepX() != 0 ? 0 : d.getStepY() != 0 ? 1 : 2;
+            double v = d.getStepX() + d.getStepY() + d.getStepZ() > 0 ? hi[axis] : lo[axis];
+            lo[axis] = v - .004; hi[axis] = v + .004;
+            box(m, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], r, g, b, Math.max(fill, .25f));
+        } else if (style == 6) {                // Breathe
+            AABB x = bb.inflate(.04 + .035 * Math.sin(t * 3));
+            box(m, x.minX, x.minY, x.minZ, x.maxX, x.maxY, x.maxZ, r, g, b, fill);
+            shape.forAllEdges((x1, y1, z1, x2, y2, z2) -> edge(m, x1, y1, z1, x2, y2, z2, w, .2f, r, g, b, alpha));
+        } else {                                // Sparkle
+            shape.forAllEdges((x1, y1, z1, x2, y2, z2) -> edge(m, x1, y1, z1, x2, y2, z2, w, 0, r, g, b, alpha));
+            stars(m, mc, bb.inflate(.08), o, 40, t);
+        }
+    }
+    private static void colorEdges(Matrix4f m, VoxelShape shape, Modules.Module o, float t, float alpha, double w) {
+        shape.forAllEdges((x1, y1, z1, x2, y2, z2) -> {
+            int c = palette(o, (float) (x1 + y2 + z1) * .25f + t * .2f);
+            edge(m, x1, y1, z1, x2, y2, z2, w, .3f, (c >> 16 & 255) / 255f, (c >> 8 & 255) / 255f, (c & 255) / 255f, alpha);
+        });
+    }
+    private static void nebula(Matrix4f m, AABB b, Modules.Module o, float t, float alpha) {
+        int n = 5;
+        for (int face = 0; face < 6; face++)
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < n; j++) {
+                    int[][] corners = {{i, j}, {i + 1, j}, {i + 1, j + 1}, {i, j + 1}};
+                    for (int[] c : corners) {
+                        Vec3 v = onFace(b, face, c[0] / (double) n, c[1] / (double) n);
+                        float k = (float) (Math.sin(v.x * 2.3 + t * .6) + Math.sin(v.y * 3.1 - t * .4) + Math.sin(v.z * 2.7 + t * .5));
+                        int rgb = palette(o, k * .2f + t * .05f);
+                        vert(m, v.x, v.y, v.z, (rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f,
+                                Math.min(1, alpha * (.75f + .25f * Mth.sin(k * 3))));
+                    }
+                }
+    }
+    private static Vec3 onFace(AABB b, int face, double u, double v) {
+        double x = Mth.lerp(u, b.minX, b.maxX), y = Mth.lerp(v, b.minY, b.maxY), z = Mth.lerp(u, b.minZ, b.maxZ);
+        return switch (face) {
+            case 0 -> new Vec3(x, y, b.minZ);
+            case 1 -> new Vec3(x, y, b.maxZ);
+            case 2 -> new Vec3(b.minX, y, z);
+            case 3 -> new Vec3(b.maxX, y, z);
+            case 4 -> new Vec3(x, b.minY, Mth.lerp(v, b.minZ, b.maxZ));
+            default -> new Vec3(x, b.maxY, Mth.lerp(v, b.minZ, b.maxZ));
+        };
+    }
+    private static void stars(Matrix4f m, Minecraft mc, AABB b, Modules.Module o, int count, float t) {
+        for (int i = 0; i < count; i++) {
+            Vec3 v = onFace(b, i % 6, Mth.positiveModulo(i * .618f, 1f), Mth.positiveModulo(i * .377f + t * .03f, 1f));
+            float tw = Math.max(0, Mth.sin(t * 3 + i * 1.7f));
+            dot(m, mc, v.x, v.y, v.z, .008f + .018f * tw, palette(o, i * .13f), .3f + .7f * tw);
+        }
+    }
+    /** Four-point sparkle that always faces the camera, with a white core. */
+    private static void dot(Matrix4f m, Minecraft mc, double x, double y, double z, float s, int rgb, float a) {
+        Vector3f rt = new Vector3f(s, 0, 0).rotate(mc.gameRenderer.getMainCamera().rotation());
+        Vector3f up = new Vector3f(0, s, 0).rotate(mc.gameRenderer.getMainCamera().rotation());
+        for (int layer = 0; layer < 2; layer++) {
+            float k = layer == 0 ? 1.8f : .7f, al = layer == 0 ? a * .45f : a;
+            float r = layer == 0 ? (rgb >> 16 & 255) / 255f : 1, g = layer == 0 ? (rgb >> 8 & 255) / 255f : 1, b = layer == 0 ? (rgb & 255) / 255f : 1;
+            vert(m, x - rt.x * k, y - rt.y * k, z - rt.z * k, r, g, b, al);
+            vert(m, x - up.x * k, y - up.y * k, z - up.z * k, r, g, b, al);
+            vert(m, x + rt.x * k, y + rt.y * k, z + rt.z * k, r, g, b, al);
+            vert(m, x + up.x * k, y + up.y * k, z + up.z * k, r, g, b, al);
+        }
+    }
+    private static void colorRing(Matrix4f m, Modules.Module o, float radius, float width, float t, float alpha) {
+        for (int i = 0; i < 64; i++) {
+            float u = Mth.TWO_PI * i / 64, v = Mth.TWO_PI * (i + 1) / 64;
+            int c = palette(o, i / 64f + t * .15f);
+            float r = (c >> 16 & 255) / 255f, g = (c >> 8 & 255) / 255f, b = (c & 255) / 255f;
+            vert(m, Mth.cos(u) * radius, 0, Mth.sin(u) * radius, r, g, b, alpha);
+            vert(m, Mth.cos(v) * radius, 0, Mth.sin(v) * radius, r, g, b, alpha);
+            vert(m, Mth.cos(v) * (radius + width), 0, Mth.sin(v) * (radius + width), r, g, b, 0);
+            vert(m, Mth.cos(u) * (radius + width), 0, Mth.sin(u) * (radius + width), r, g, b, 0);
+        }
+    }
+
+    private static void extras(PoseStack ps, Minecraft mc, Vec3 cam, float pt, float t, Vec3 pos, boolean third) {
+        long now = System.currentTimeMillis();
+        Entity e = target();
+        if (e != null) {
+            Modules.Module o = Modules.TARGET;
+            Vec3 at = e.getPosition(pt);
+            ps.pushPose();
+            ps.translate(at.x - cam.x, at.y - cam.y, at.z - cam.z);
+            Matrix4f m = ps.last().pose();
+            double hw = e.getBbWidth() / 2 + .12, h = e.getBbHeight() + .1;
+            AABB b = new AABB(-hw, 0, -hw, hw, h, hw);
+            if (o.is("Nebula shell")) nebula(m, b, o, t * 1.5f, o.get("Opacity") * .55f);
+            stars(m, mc, b.inflate(.08), o, (int) o.get("Stars"), t);
+            for (int i = 0; i < 5; i++) {
+                double ang = t * 2 + i * Math.PI * 2 / 5;
+                dot(m, mc, Math.cos(ang) * (hw + .3), h * .5 + Math.sin(t * 1.5 + i) * h * .35,
+                        Math.sin(ang) * (hw + .3), .04f, palette(o, i * .2f), .9f);
+            }
+            if (o.is("Ground ring")) colorRing(m, o, (float) hw + .2f, .2f, t, .85f);
+            ps.popPose();
+        }
+        if (third && Modules.AURA.on) {
+            Modules.Module o = Modules.AURA;
+            float rad = o.get("Radius"), a = o.get("Opacity");
+            ps.pushPose();
+            ps.translate(pos.x - cam.x, pos.y - cam.y + .03, pos.z - cam.z);
+            Matrix4f m = ps.last().pose();
+            colorRing(m, o, rad, .09f, t, a);
+            colorRing(m, o, rad * .72f, .04f, -t, a * .8f);
+            for (int i = 0; i < 16; i++) {          // rune marks
+                double ang = t * .6 + i * Math.PI / 8, q = rad * .86;
+                double s = i % 2 == 0 ? .05 : .03;
+                int c = palette(o, i / 16f + t * .1f);
+                box(m, Math.cos(ang) * q - s, 0, Math.sin(ang) * q - s, Math.cos(ang) * q + s, .002, Math.sin(ang) * q + s,
+                        (c >> 16 & 255) / 255f, (c >> 8 & 255) / 255f, (c & 255) / 255f, a);
+            }
+            int orbs = (int) o.get("Orbs");
+            for (int i = 0; i < orbs; i++)
+                for (int tail = 0; tail < 6; tail++) {
+                    double ang = t * 1.8 + i * Math.PI * 2 / orbs - tail * .12;
+                    dot(m, mc, Math.cos(ang) * rad, .9 + Math.sin(ang * 2) * .35, Math.sin(ang) * rad,
+                            .05f - tail * .006f, palette(o, i / (float) orbs), a * (1 - tail / 7f));
+                }
+            ps.popPose();
+        }
+        if (third && Modules.HAT.on) {
+            Modules.Module o = Modules.HAT;
+            float w = o.get("Width"), a = o.get("Opacity");
+            ps.pushPose();
+            ps.translate(pos.x - cam.x, pos.y - cam.y + mc.player.getEyeHeight() + .22, pos.z - cam.z);
+            Matrix4f m = ps.last().pose();
+            for (int i = 0; i < 48; i++) {
+                float u = Mth.TWO_PI * i / 48, v = Mth.TWO_PI * (i + 1) / 48;
+                int c = palette(o, i / 48f + t * .15f);
+                float r = (c >> 16 & 255) / 255f, g = (c >> 8 & 255) / 255f, b = (c & 255) / 255f;
+                vert(m, 0, .3, 0, r, g, b, a); vert(m, 0, .3, 0, r, g, b, a);
+                vert(m, Mth.cos(v) * w, 0, Mth.sin(v) * w, r, g, b, a * .7f);
+                vert(m, Mth.cos(u) * w, 0, Mth.sin(u) * w, r, g, b, a * .7f);
+            }
+            colorRing(m, o, w - .015f, .025f, t, 1);
+            ps.popPose();
+        }
+        for (Tile c : tiles) {
+            Modules.Module o = Modules.TILES;
+            float f = Math.min(1, (now - c.start) / (o.get("Duration") * 1000));
+            int rgb = palette(o, (c.x + c.z) * .12f);
+            ps.pushPose();
+            ps.translate(c.x - cam.x, c.y - cam.y, c.z - cam.z);
+            box(ps.last().pose(), .06, 0, .06, .94, .002, .94, (rgb >> 16 & 255) / 255f,
+                    (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, o.get("Opacity") * (1 - f));
+            ps.popPose();
+        }
+        for (Spark s : sparks) {
+            float age = (now - s.start) / 1000f, f = Math.min(1, age / .6f);
+            Vec3 v = s.pos.add(s.vel.scale(age * (1 - f * .5))).add(0, -2.5 * age * age, 0).subtract(cam);
+            dot(ps.last().pose(), mc, v.x, v.y, v.z, .035f * (1 - f), palette(Modules.HITS, f + s.vel.x), 1 - f);
+        }
     }
 
     private static void sky(Matrix4f m, float t, float radius) {

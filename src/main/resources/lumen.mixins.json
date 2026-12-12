@@ -1,2 +1,2 @@
 { "required": true, "package": "dev.lumen.mixin", "compatibilityLevel": "JAVA_21",
-  "client": ["GameRendererMixin"], "injectors": { "defaultRequire": 0 } }
+  "client": ["GameRendererMixin", "MinecraftMixin", "EntityMixin"], "injectors": { "defaultRequire": 0 } }

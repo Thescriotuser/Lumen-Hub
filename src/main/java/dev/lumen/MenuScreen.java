@@ -20,6 +20,43 @@ public class MenuScreen extends Screen {
     private String search = "";
     private Modules.Module detail;
     private Modules.Setting dragging;
+    private final java.util.Map<String, Float> hovers = new java.util.HashMap<>();
+    private double hx, hy;
+    private float frame;
+
+    /** Eases from 0 to 1 while the mouse is over an element. */
+    private float hover(String id, float x, float y, float w, float h) {
+        float v = approach(hovers.getOrDefault(id, 0f), in(hx, hy, x, y, w, h) ? 1 : 0, frame);
+        hovers.put(id, v);
+        return v;
+    }
+    /** Clickable surface: darker than the menu behind it, lifts and glows on hover. */
+    private void surface(GuiGraphics g, float x, float y, float w, float h, float rad, float hv, boolean sel, float a) {
+        float up = hv * 1.5f;
+        Draw.round(g, x - hv, y - up - hv, w + 2 * hv, h + 2 * hv, rad + 1, Draw.white(a * ((sel ? .28f : .07f) + .3f * hv)));
+        int c = sel ? 48 : 9;
+        Draw.round(g, x + 1 - hv, y + 1 - up - hv, w - 2 + 2 * hv, h - 2 + 2 * hv, rad, Draw.argb(a * .9f, c, c + 1, c + 8));
+        if (hv > .01f) Draw.round(g, x + 1, y + 1 - up, w - 2, h - 2, rad, Draw.white(a * .07f * hv));
+    }
+    private void background(GuiGraphics g, int x, int y, float a) {
+        Modules.Module o = Modules.MENU;
+        int[][] themes = {{0x171A2B, 0x0B0C14}, {0x2B1459, 0x0E1A45}, {0x6F8FB5, 0x2E4466}, {0x6B2A55, 0x2A1538}, {0x0A0A0A, 0x000000}};
+        int theme = Math.round(o.get("Theme"));
+        int top = theme < 5 ? themes[theme][0]
+                : ((int) (o.get("Red") * 255) << 16) | ((int) (o.get("Green") * 255) << 8) | (int) (o.get("Blue") * 255);
+        int bottom = theme < 5 ? themes[theme][1] : (top >> 1) & 0x7F7F7F;
+        int al = (int) (a * o.get("Opacity") * 255) << 24;
+        Draw.round(g, x - 1, y - 1, W + 2, H + 2, 11, Draw.white(a * .18f));
+        Draw.round(g, x, y, W, H, 10, al | bottom);
+        for (int i = 0; i < 40; i++)    // soft vertical gradient
+            g.fill(x + 3, y + 8 + i * 4, x + W - 3, y + 12 + i * 4, ((int) (a * (1 - i / 40f) * .6f * 255) << 24) | top);
+        if (!o.is("Stars")) return;
+        float t = (System.currentTimeMillis() % 600000L) / 1000f;
+        for (int i = 0; i < 60; i++) {
+            int sx = x + 6 + (int) ((i * 73.7f + t * (1 + i % 3)) % (W - 12)), sy = y + 6 + (int) ((i * 41.3f) % (H - 12));
+            g.fill(sx, sy, sx + 1, sy + 1, Draw.white(a * (.15f + .45f * Math.max(0, (float) Math.sin(t * 2 + i)))));
+        }
+    }
 
     public MenuScreen() { super(Component.literal("Lumen")); }
 
@@ -32,6 +69,7 @@ public class MenuScreen extends Screen {
     private List<Modules.Module> visible() {
         List<Modules.Module> out = new ArrayList<>();
         for (Modules.Module m : Modules.ALL)
+            if (m == Modules.MENU) continue;
             if (!search.isEmpty() ? m.name.toLowerCase().contains(search.toLowerCase())
                     : filter.equals("All") || m.tab.equals(filter)) out.add(m);
         return out;
@@ -49,27 +87,30 @@ public class MenuScreen extends Screen {
         time = Math.max(0, Math.min(1, time + (closing ? -dt / .18f : dt / .25f)));
         if (closing && time <= 0) { minecraft.setScreen(null); return; }
         float a = 1 - (float) Math.pow(1 - time, 3);
+        frame = dt;
         fit = Math.min(1, Math.min((width - 8f) / W, (height - 8f) / H));
         double mx = (rawX - width / 2f) / fit + width / 2f, my = (rawY - height / 2f) / fit + height / 2f;
 
-        g.fill(0, 0, width, height, Draw.argb(a * .35f, 0, 0, 0));
+        hx = mx;
+        hy = my;
+        g.fill(0, 0, width, height, Draw.argb(a * Modules.MENU.get("Screen dim"), 0, 0, 0));
         g.pose().pushMatrix();
         float sc = fit * (.9f + .1f * a);
-        g.pose().translate(width / 2f, height / 2f + (1 - a) * 12);
+        g.pose().translate(width / 2f, height / 2f + (1 - a) * 110);
         g.pose().scale(sc, sc);
         g.pose().translate(-width / 2f, -height / 2f);
 
         int x = left(), y = top();
-        Draw.round(g, x - 1, y - 1, W + 2, H + 2, 11, Draw.white(a * .14f));
-        Draw.round(g, x, y, W, H, 10, Draw.argb(a * .86f, 14, 15, 20));
+        background(g, x, y, a);
 
         // top bar: brand, tabs, search, close
         Draw.text(g, "LUMEN", x + 12, y + 13, a);
         button(g, "Mods", x + SIDE, y + 8, 60, detail == null, a);
-        button(g, "Settings", x + SIDE + 64, y + 8, 60, detail != null, a);
-        Draw.round(g, x + 214, y + 8, 154, 18, 6, Draw.white(a * .07f));
+        button(g, "Settings", x + SIDE + 64, y + 8, 60, detail == Modules.MENU, a);
+        surface(g, x + 214, y + 8, 154, 18, 6, hover("search", x + 214, y + 8, 154, 18), !search.isEmpty(), a);
         Draw.text(g, search.isEmpty() ? "Search..." : search + "_", x + 222, y + 13, a * (search.isEmpty() ? .4f : 1));
-        Draw.text(g, "x", x + W - 18, y + 12, a * (in(mx, my, x + W - 26, y + 6, 22, 22) ? 1 : .5f));
+        surface(g, x + W - 26, y + 8, 18, 18, 6, hover("close", x + W - 26, y + 8, 18, 18), false, a);
+        Draw.text(g, "x", x + W - 20, y + 12, a);
         g.fill(x + 8, y + TOP - 3, x + W - 8, y + TOP - 2, Draw.white(a * .1f));
 
         // sidebar
@@ -78,9 +119,9 @@ public class MenuScreen extends Screen {
             String t = Modules.TABS[i];
             float ry = y + TOP + 20 + i * 22;
             boolean sel = t.equals(filter) && detail == null;
-            if (sel || in(mx, my, x + 8, ry, SIDE - 16, 18))
-                Draw.round(g, x + 8, ry, SIDE - 16, 18, 6, Draw.white(a * (sel ? .16f : .06f)));
-            Draw.text(g, t, x + 16, ry + 5, a * (sel ? 1 : .6f));
+            float hv = hover("side" + t, x + 8, ry, SIDE - 16, 18);
+            surface(g, x + 8, ry, SIDE - 16, 18, 6, hv, sel, a);
+            Draw.text(g, t, x + 16 + 3 * hv, ry + 5 - hv, a * (sel ? 1 : .65f + .35f * hv));
         }
 
         shown = approach(shown, 1, dt);
@@ -92,8 +133,9 @@ public class MenuScreen extends Screen {
     }
 
     private void button(GuiGraphics g, String s, float x, float y, float w, boolean sel, float a) {
-        Draw.round(g, x, y, w, 18, 6, Draw.white(a * (sel ? .22f : .07f)));
-        Draw.text(g, s, x + (w - font.width(s)) / 2, y + 5, a * (sel ? 1 : .6f));
+        float hv = hover("button" + s + (int) x + "," + (int) y, x, y, w, 18);
+        surface(g, x, y, w, 18, 6, hv, sel, a);
+        Draw.text(g, s, x + (w - font.width(s)) / 2, y + 5 - 1.5f * hv, a * (sel ? 1 : .65f + .35f * hv));
     }
     private void pill(GuiGraphics g, float x, float y, float knob, float a) {
         Draw.round(g, x, y, 24, 11, 5.5f, Draw.white(a * (.15f + .6f * knob)));
@@ -108,10 +150,10 @@ public class MenuScreen extends Screen {
             float cy = top() + TOP + 4 + (i / 4) * (CARD_H + 6) - scroll + (1 - shown) * 8;
             i++;
             m.knob = approach(m.knob, m.on ? 1 : 0, dt);
-            m.anim = approach(m.anim, in(mx, my, cx, cy, CARD_W, CARD_H) ? 1 : 0, dt);
             float al = a * shown;
-            Draw.round(g, cx, cy, CARD_W, CARD_H, 7, Draw.white(al * (.1f + .12f * m.anim)));
-            Draw.round(g, cx + 1, cy + 1, CARD_W - 2, CARD_H - 2, 6, Draw.argb(al * .85f, 22, 23, 30));
+            float hv = hover("card" + m.name, cx, cy, CARD_W, CARD_H);
+            surface(g, cx, cy, CARD_W, CARD_H, 7, hv, false, al);
+            cy -= 1.5f * hv;
             g.pose().pushMatrix();
             float ts = Math.min(1, (CARD_W - 8f) / font.width(m.name));
             g.pose().translate(cx + CARD_W / 2f, cy + 7);
@@ -129,7 +171,7 @@ public class MenuScreen extends Screen {
         float x = left() + SIDE, y = top() + TOP + 4 - scroll;
         button(g, "< Back", x, y, 46, false, a);
         Draw.text(g, detail.name, x + 56, y + 5, a);
-        pill(g, x + 280, y + 4, detail.on ? 1 : 0, a);
+        if (detail != Modules.MENU) pill(g, x + 280, y + 4, detail.on ? 1 : 0, a);
         float cy = y + 26;
         if (detail == Modules.CROSS) {
             Draw.round(g, x, cy, 308, 66, 7, Draw.argb(a * .6f, 70, 90, 110));
@@ -142,14 +184,16 @@ public class MenuScreen extends Screen {
         }
         if (detail.settings.isEmpty()) Draw.text(g, "No options for this mod yet.", x, cy + 6, a * .6f);
         for (Modules.Setting s : detail.settings.values()) {
-            Draw.round(g, x, cy, 308, ROW - 3, 5, Draw.white(a * .06f));
+            float hv = hover("row" + s.name, x, cy, 308, ROW - 3);
+            Draw.round(g, x, cy, 308, ROW - 3, 5, Draw.argb(a * (.75f + .15f * hv), 9, 10, 18));
+            if (hv > .01f) Draw.round(g, x, cy, 308, ROW - 3, 5, Draw.white(a * .07f * hv));
             Draw.text(g, s.name, x + 8, cy + 5, a * .85f);
             if (s.labels != null) button(g, s.labels[Math.round(s.val)], x + 220, cy, 80, s.val > 0, a);
             else {
                 float f = (s.val - s.min) / (s.max - s.min);
                 Draw.round(g, x + 120, cy + 7, 140, 3, 1.5f, Draw.white(a * .15f));
                 Draw.round(g, x + 120, cy + 7, Math.max(3, 140 * f), 3, 1.5f, Draw.white(a * .8f));
-                Draw.round(g, x + 116 + 140 * f, cy + 4.5f, 8, 8, 4, Draw.white(a));
+                Draw.round(g, x + 116 + 140 * f - hv, cy + 4.5f - hv, 8 + 2 * hv, 8 + 2 * hv, 4 + hv, Draw.white(a));
                 String v = s.step >= 1 ? "" + Math.round(s.val) : String.format(s.step < .01f ? "%.3f" : "%.2f", s.val);
                 Draw.text(g, v, x + 272, cy + 5, a * .6f);
             }
@@ -168,7 +212,7 @@ public class MenuScreen extends Screen {
         int x = left(), y = top();
         if (in(mx, my, x + W - 26, y + 6, 22, 22)) { onClose(); return true; }
         if (in(mx, my, x + SIDE, y + 8, 60, 18)) { open(null); return true; }
-        if (in(mx, my, x + SIDE + 64, y + 8, 60, 18)) { if (detail == null) open(Modules.CROSS); return true; }
+        if (in(mx, my, x + SIDE + 64, y + 8, 60, 18)) { open(Modules.MENU); return true; }
         for (int i = 0; i < Modules.TABS.length; i++)
             if (in(mx, my, x + 8, y + TOP + 20 + i * 22, SIDE - 16, 18)) {
                 filter = Modules.TABS[i]; search = ""; open(null); return true;
@@ -189,7 +233,7 @@ public class MenuScreen extends Screen {
         }
         float px = x + SIDE, py = y + TOP + 4 - scroll;
         if (in(mx, my, px, py, 46, 18)) { open(null); return true; }
-        if (in(mx, my, px + 276, py, 32, 18)) { detail.on = !detail.on; return true; }
+        if (detail != Modules.MENU && in(mx, my, px + 276, py, 32, 18)) { detail.on = !detail.on; return true; }
         float cy = py + 26 + (detail == Modules.CROSS ? 72 : detail.settings.containsKey("Red") ? 12 : 0);
         for (Modules.Setting s : detail.settings.values()) {
             if (s.labels != null && in(mx, my, px + 220, cy, 80, 18)) {
