@@ -13,6 +13,7 @@ import java.util.Map;
 public final class Modules {
     public static final class Setting {
         public final String name; public final float min, max, step; public float val;
+        public String[] labels;
         Setting(String n, float v, float min, float max, float step) {
             name = n; val = v; this.min = min; this.max = max; this.step = step;
         }
@@ -24,10 +25,15 @@ public final class Modules {
         Module add(String n, float v, float min, float max, float step) {
             settings.put(n, new Setting(n, v, min, max, step)); return this;
         }
+        Module choice(String n, int v, String... labels) {
+            Setting s = new Setting(n, v, 0, labels.length - 1, 1); s.labels = labels; settings.put(n, s); return this;
+        }
+        Module toggle(String n, boolean v) { return choice(n, v ? 1 : 0, "Off", "On"); }
+        public boolean is(String n) { return get(n) > .5f; }
         public float get(String n) { return settings.get(n).val; }
     }
     public static final List<Module> ALL = new ArrayList<>();
-    public static final String[] TABS = {"Cosmetics", "World", "Effects", "HUD"};
+    public static final String[] TABS = {"All", "Cosmetics", "World", "Effects", "HUD"};
     private static Module m(String tab, String name, boolean on) {
         Module mod = new Module(tab, name, on); ALL.add(mod); return mod;
     }
@@ -51,6 +57,18 @@ public final class Modules {
     public static final Module INFO = m("HUD", "FPS & Coords", true);
     public static final Module KEYS = m("HUD", "Keystrokes", false);
 
+    public static final Module BLOCK = m("World", "Block Outline", true)
+            .add("Red", 1, 0, 1, .05f).add("Green", 1, 0, 1, .05f).add("Blue", 1, 0, 1, .05f)
+            .add("Opacity", .8f, .1f, 1, .05f).add("Thickness", .012f, .004f, .06f, .002f)
+            .add("Fill", .12f, 0, .6f, .02f).add("Glow", .2f, 0, .8f, .05f)
+            .choice("Style", 0, "Full", "Corners").toggle("Rainbow", false).toggle("Pulse", false)
+            .toggle("Smooth glide", true).toggle("Hide vanilla", true);
+    public static final Module CROSS = m("HUD", "Crosshair", true)
+            .choice("Style", 0, "Cross", "Dot", "Circle", "Square", "Chevron", "X")
+            .add("Size", 10, 2, 30, 1).add("Gap", 4, 0, 20, 1).add("Thickness", 2, 1, 8, 1)
+            .add("Red", 1, 0, 1, .05f).add("Green", 1, 0, 1, .05f).add("Blue", 1, 0, 1, .05f)
+            .add("Opacity", .9f, .1f, 1, .05f)
+            .toggle("Outline", true).toggle("Center dot", false).toggle("Rainbow", false).toggle("Move spread", false);
     private static Path file() { return FabricLoader.getInstance().getConfigDir().resolve("lumen.json"); }
     public static void save() {
         JsonObject root = new JsonObject();

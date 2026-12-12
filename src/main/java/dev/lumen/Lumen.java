@@ -5,6 +5,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
@@ -22,6 +23,12 @@ public class Lumen implements ClientModInitializer {
             World.tick(mc);
         });
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("lumen", "hud"), Hud::render);
+        WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register((context, outline) ->
+                !(Modules.BLOCK.on && Modules.BLOCK.is("Hide vanilla")));
+        HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, vanilla -> (g, delta) -> {
+            if (Modules.CROSS.on) Crosshair.hud(g);
+            else vanilla.render(g, delta);
+        });
         WorldRenderEvents.BEFORE_TRANSLUCENT.register(World::render);
     }
 }

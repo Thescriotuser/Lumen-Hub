@@ -13,6 +13,10 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MappableRingBuffer;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -115,8 +119,64 @@ public final class World {
                 prev = v; i++;
             }
         }
+        if (Modules.BLOCK.on) block(ps, mc, cam, t);
         if (Modules.MOTES.on) motes(ps.last().pose(), mc, cam, t);
         flush(mc);
+    }
+
+    private static double gx, gy, gz;
+    private static long lastBlock;
+
+    private static void block(PoseStack ps, Minecraft mc, Vec3 cam, float t) {
+        if (mc.options.hideGui || !(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
+        BlockPos bp = hit.getBlockPos();
+        VoxelShape shape = mc.level.getBlockState(bp).getShape(mc.level, bp);
+        if (shape.isEmpty()) return;
+        Modules.Module o = Modules.BLOCK;
+        long now = System.currentTimeMillis();
+        double k = o.is("Smooth glide") && now - lastBlock < 200 ? 1 - Math.exp(-(now - lastBlock) * .02) : 1;
+        lastBlock = now;
+        gx += (bp.getX() - gx) * k; gy += (bp.getY() - gy) * k; gz += (bp.getZ() - gz) * k;
+
+        int rgb = o.is("Rainbow") ? Mth.hsvToRgb((t * .15f) % 1, .6f, 1)
+                : ((int) (o.get("Red") * 255) << 16) | ((int) (o.get("Green") * 255) << 8) | (int) (o.get("Blue") * 255);
+        float r = (rgb >> 16 & 255) / 255f, g = (rgb >> 8 & 255) / 255f, b = (rgb & 255) / 255f;
+        float pulse = o.is("Pulse") ? .65f + .35f * Mth.sin(t * 4) : 1;
+        float alpha = o.get("Opacity") * pulse, fill = o.get("Fill") * pulse, glow = o.get("Glow") * pulse;
+        double w = o.get("Thickness") / 2, e = .002;
+
+        ps.pushPose();
+        ps.translate(gx - cam.x, gy - cam.y, gz - cam.z);
+        Matrix4f m = ps.last().pose();
+        if (fill > 0) shape.forAllBoxes((x1, y1, z1, x2, y2, z2) ->
+                box(m, x1 - e, y1 - e, z1 - e, x2 + e, y2 + e, z2 + e, r, g, b, fill));
+        shape.forAllEdges((x1, y1, z1, x2, y2, z2) -> {
+            if (o.is("Style")) {
+                double f = .25;
+                edge(m, x1, y1, z1, x1 + (x2 - x1) * f, y1 + (y2 - y1) * f, z1 + (z2 - z1) * f, w, glow, r, g, b, alpha);
+                edge(m, x2 - (x2 - x1) * f, y2 - (y2 - y1) * f, z2 - (z2 - z1) * f, x2, y2, z2, w, glow, r, g, b, alpha);
+            } else edge(m, x1, y1, z1, x2, y2, z2, w, glow, r, g, b, alpha);
+        });
+        ps.popPose();
+    }
+    private static void edge(Matrix4f m, double x1, double y1, double z1, double x2, double y2, double z2,
+                             double w, float glow, float r, float g, float b, float a) {
+        box(m, Math.min(x1, x2) - w, Math.min(y1, y2) - w, Math.min(z1, z2) - w,
+               Math.max(x1, x2) + w, Math.max(y1, y2) + w, Math.max(z1, z2) + w, r, g, b, a);
+        if (glow > 0) {
+            double s = w * 3.5;
+            box(m, Math.min(x1, x2) - s, Math.min(y1, y2) - s, Math.min(z1, z2) - s,
+                   Math.max(x1, x2) + s, Math.max(y1, y2) + s, Math.max(z1, z2) + s, r, g, b, glow * .3f);
+        }
+    }
+    private static void box(Matrix4f m, double a, double b, double c, double d, double e, double f,
+                            float r, float g, float bl, float al) {
+        double[][] q = {
+            {a,b,c, d,b,c, d,e,c, a,e,c}, {a,b,f, d,b,f, d,e,f, a,e,f},
+            {a,b,c, a,b,f, a,e,f, a,e,c}, {d,b,c, d,b,f, d,e,f, d,e,c},
+            {a,b,c, d,b,c, d,b,f, a,b,f}, {a,e,c, d,e,c, d,e,f, a,e,f}};
+        for (double[] s : q)
+            for (int i = 0; i < 12; i += 3) vert(m, s[i], s[i + 1], s[i + 2], r, g, bl, al);
     }
 
     private static void sky(Matrix4f m, float t, float radius) {
