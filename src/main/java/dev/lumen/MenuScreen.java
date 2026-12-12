@@ -68,7 +68,7 @@ public class MenuScreen extends Screen {
     }
     private List<Modules.Module> visible() {
         List<Modules.Module> out = new ArrayList<>();
-        for (Modules.Module m : Modules.ALL) {
+                for (Modules.Module m : Modules.ALL) {
             if (m == Modules.MENU) continue;
             if (!search.isEmpty() ? m.name.toLowerCase().contains(search.toLowerCase())
                     : filter.equals("All") || m.tab.equals(filter)) out.add(m);
