@@ -396,7 +396,7 @@ public final class World {
         for (Spark s : sparks) {
             float age = (now - s.start) / 1000f, f = Math.min(1, age / .6f);
             Vec3 v = s.pos.add(s.vel.scale(age * (1 - f * .5))).add(0, -2.5 * age * age, 0).subtract(cam);
-            dot(ps.last().pose(), mc, v.x, v.y, v.z, .035f * (1 - f), palette(Modules.HITS, f + s.vel.x), 1 - f);
+            dot(ps.last().pose(), mc, v.x, v.y, v.z, .035f * (1 - f), palette(Modules.HITS, (float) (f + s.vel.x)), 1 - f);
         }
     }
 
